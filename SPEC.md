@@ -3439,3 +3439,10 @@ Pretension 或 Lu;而且「懸垂」段是理想拋物線 / 懸鏈線,不是實�
 - **可安裝 App(PWA)**:`manifest.webmanifest`(名稱「Midas 線形建模器・吊橋助手」,捷徑「吊橋助手」,`file_handlers` 讓 .mct 以助手開啟)、
   `sw.js`(連網時取最新版、斷線用快取)、`icons/`。在 Edge／Chrome 開網站 → 網址列「安裝」即成為 Windows App(開始功能表、工作列、離線)。
   file:// 開啟時不註冊 service worker,驗收測試不受影響。
+
+## 16.31 對話框改用原生 `<dialog>`(2026-11-29,依 Chrome Modern Web Guidance)
+- 9 個遮罩視窗(DXF 匯入、位移複製、陣列、貼上、偏置、匯入、飄移、合併平移等)由 `maskDlg()` 建立 `<dialog class="mask">`,
+  以 `showModal()` 開啟:背景不可操作、Tab 不會跑到後面、讀屏軟體只讀視窗內容;Esc 關閉(與按「取消」相同,元素移除)。
+- 30 處 `alert()`、5 處 `confirm()` 改為頁內 `say()`／`ask()`(非同步、依序排隊),按鈕寫明動作(「刪除」「清空」「載入」「重新編號」)。
+  長度單位切換的兩個選項各自寫明後果(「換算(幾何大小不變)」／「數值不變(重新定義尺寸)」),Esc＝不改單位(舊版 Esc＝數值不變)。
+- 外觀與輸出不變;驗收測試 891 項。

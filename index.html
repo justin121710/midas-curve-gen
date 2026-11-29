@@ -446,6 +446,13 @@
   #tree .it:hover .kebab, #tree .it.on .kebab{opacity:1}
   #tree .it .kebab:hover{background:var(--line-2); color:var(--ink)}
 
+  /* 對話框一律是原生 <dialog>(showModal):背景不能操作、Tab 不會跑到後面、Esc 關閉。見 maskDlg()、msgDlg() */
+  dialog.mask{width:100%; height:100%; max-width:none; max-height:none; margin:0; border:0; padding:0;
+    color:inherit; overscroll-behavior:contain}
+  dialog.mask:not([open]){display:none}
+  dialog.mask::backdrop{background:transparent}
+  #msg-dlg .dlg{width:min(460px, calc(100vw - 32px))}
+  #msg-txt{white-space:pre-line; line-height:1.65; font-size:13px; margin:2px 0 0}
   /* 位移複製 / 陣列對話框 */
   .mask{position:fixed; inset:0; z-index:70; background:rgba(20,22,26,.34);
     display:flex; align-items:center; justify-content:center}
@@ -4035,14 +4042,13 @@ function dxfGroups(D, opt){
   return out;
 }
 function openDxfDlg(D, name){
-  if (!D.layers.size){ alert(`「${name}」裡沒有可以讀的線(LINE、ARC、CIRCLE、LWPOLYLINE、POLYLINE)。`); return; }
+  if (!D.layers.size){ say(`「${name}」裡沒有可以讀的線(LINE、ARC、CIRCLE、LWPOLYLINE、POLYLINE)。`); return; }
   const all = D.polys.flatMap(pl => pl.segs.flatMap(sg => [sg.p, sg.q]));
   const lo = { x:Math.min(...all.map(p => p.x)), y:Math.min(...all.map(p => p.y)), z:Math.min(...all.map(p => p.z)) };
   const um = DXF_UNIT_M[D.insunits], k0 = um ? um * (LEN_FACTOR[state.units.length] || 1) : 1;
   const far = Math.max(Math.abs(lo.x), Math.abs(lo.y)) > 1e4;
   const skip = Object.entries(D.skipped).map(([k, v]) => `${k} ${v}`).join("、");
-  const m = document.createElement("div");
-  m.className = "mask";
+  const m = maskDlg();
   const F = (lab, id, v) => `<label class="f"><span>${lab}</span><input type="number" step="any" id="${id}" value="${v}"></label>`;
   m.innerHTML = `<div class="dlg" style="width:min(640px, calc(100vw - 32px))">
       <h3>匯入 DXF「${esc(name)}」</h3>
@@ -4074,7 +4080,7 @@ function openDxfDlg(D, name){
   m.querySelector("#dx-ok").onclick = () => {
     const gv = id => num(m.querySelector("#" + id).value);
     const layers = new Set([...m.querySelectorAll("[data-ly]")].filter(c => c.checked).map(c => c.dataset.ly));
-    if (!layers.size){ alert("沒有勾選任何圖層。"); return; }
+    if (!layers.size){ say("沒有勾選任何圖層。"); return; }
     const om = m.querySelector("#dx-o").value;
     const o = om === "none" ? { x:0, y:0 } : om === "min" ? lo : { x:gv("dx-ox") || 0, y:gv("dx-oy") || 0 };
     const opt = { layers, scale:gv("dx-k") > 0 ? gv("dx-k") : 1, ox:o.x, oy:o.y, oz:0,
@@ -4724,6 +4730,41 @@ const demoState = () => demoSuspension();          // 舊入口(參數檔還原�
    8. UI — 樹
    ========================================================================== */
 const $ = s => document.querySelector(s);
+/* 遮罩對話框:建立後照舊 appendChild,目前這段程式跑完就以 showModal() 開啟;
+   Esc 或 close() 關閉時連同元素移除,與原本的 m.remove() 一致。 */
+function maskDlg(){
+  const m = document.createElement("dialog");
+  m.className = "mask";
+  m.addEventListener("close", () => m.remove());
+  queueMicrotask(() => {
+    if (!m.isConnected || m.open) return;
+    const f = document.activeElement;
+    m.showModal();
+    if (f && m.contains(f)) f.focus();
+  });
+  return m;
+}
+/* 取代 alert()／confirm():頁內原生 <dialog>,按鈕寫明動作;一次只開一個,依序排隊。
+   buttons:[{ t:文字, v:回傳值, def:預設(主要)按鈕 }];Esc 回傳 null。
+   window.__askAuto = true 時直接回傳預設按鈕的值(驗收測試用)。 */
+let MSGQ = Promise.resolve();
+function msgDlg(text, buttons){
+  const run = () => new Promise(res => {
+    if (window.__askAuto){ const d = buttons.find(b => b.def) || buttons[buttons.length - 1]; return res(d.v); }
+    const m = maskDlg();
+    m.id = "msg-dlg";
+    m.innerHTML = `<form method="dialog" class="dlg"><p id="msg-txt"></p><div class="btns">${
+      buttons.map((b, i) => `<button class="btn${b.def ? " p" : ""}" value="${i}"${b.def ? " autofocus" : ""}>${esc(b.t)}</button>`).join("")}</div></form>`;
+    m.querySelector("#msg-txt").textContent = text;
+    m.addEventListener("close", () => { const i = m.returnValue; res(i !== "" && buttons[+i] ? buttons[+i].v : null); });
+    document.body.appendChild(m);
+  });
+  const p = MSGQ.then(run);
+  MSGQ = p.catch(() => {});
+  return p;
+}
+const say = text => msgDlg(text, [{ t:"確定", v:true, def:true }]);
+const ask = (text, okText = "確定") => msgDlg(text, [{ t:"取消", v:false }, { t:okText, v:true, def:true }]).then(v => v === true);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
 const enabled = () => state.groups.filter(g => g.on !== false);
 
@@ -5142,7 +5183,7 @@ function dupGroups(seeds, mkName, xfDelta, deep, quiet, afterG){
     });
     const badI = xfs.findIndex(x => x === null);
     if (badI >= 0){
-      alert(`「${src[badI].name}」原本的旋轉 / 鏡射和這次的變換沒辦法合成一個「平移與旋轉」` +
+      say(`「${src[badI].name}」原本的旋轉 / 鏡射和這次的變換沒辦法合成一個「平移與旋轉」` +
         `(兩個不同軸的旋轉,或兩個不同軸的鏡射)。請先把其中一個變換併進幾何,或分兩次做。`);
       return null;
     }
@@ -5206,8 +5247,7 @@ function pathStations(nodes, mode, opt){
 
 /* ---------- 沿線陣列對話框 ---------- */
 function openArrayDlg(g){
-  const m = document.createElement("div");
-  m.className = "mask";
+  const m = maskDlg();
   const F = (lab, id, v, step) => `<label class="f"><span>${lab}</span>
     <input type="number" step="${step || "any"}" id="${id}" value="${v}"></label>`;
   const opts = refOptions(g.id).map(o => `<optgroup label="${esc(o.group)}">` +
@@ -5280,17 +5320,17 @@ function openArrayDlg(g){
   m.querySelector("#ar-ok").onclick = () => {
     const gv = id => num(m.querySelector("#" + id).value) || 0;
     const pathId = m.querySelector("#ar-path").value;
-    if (!pathId){ alert("請先選一條線當路徑。"); return; }
+    if (!pathId){ say("請先選一條線當路徑。"); return; }
     const pr = MODEL.byId.get(pathId);
     const pn = pr ? chainOf(pr) : null;
-    if (!pn || pn.length < 2){ alert("這條線的節點不夠(至少要兩個)。"); return; }
+    if (!pn || pn.length < 2){ say("這條線的節點不夠(至少要兩個)。"); return; }
     const mode = m.querySelector("#ar-mode").value;
     const stations = pathStations(pn, mode,
       { every:gv("ar-every"), count:gv("ar-count"), spacing:gv("ar-sp") });
-    if (!stations.length){ alert("算不出任何放置位置,請檢查份數或間距。"); return; }
+    if (!stations.length){ say("算不出任何放置位置,請檢查份數或間距。"); return; }
     const src = MODEL.byId.get(g.id);
     const own = src ? src.nodes.filter(n => n.gid === g.id) : [];
-    if (!own.length){ alert("這個群組目前沒有自己的節點,沒辦法決定基準點。"); return; }
+    if (!own.length){ say("這個群組目前沒有自己的節點,沒辦法決定基準點。"); return; }
     const B = m.querySelector("#ar-base").value === "first"
       ? { x:own[0].x, y:own[0].y, z:own[0].z }
       : xfCenter({ cmode:"center" }, own);
@@ -5299,7 +5339,7 @@ function openArrayDlg(g){
     const deep = dsel ? dsel.value === "1" : false;
     const set = deep ? depChain(g) : [g];
     if (turn && set.some(o => Math.abs(num((o.xf || {}).rot) || 0) > 1e-12)){
-      alert("要複製的群組裡已經有自己的旋轉設定,沒辦法再自動轉向。請取消「跟著線轉向」,或先把那個旋轉併進幾何。");
+      say("要複製的群組裡已經有自己的旋轉設定,沒辦法再自動轉向。請取消「跟著線轉向」,或先把那個旋轉併進幾何。");
       return;
     }
     close();
@@ -5319,8 +5359,7 @@ function openArrayDlg(g){
 
 /* ---------- 貼上文字匯入 ---------- */
 function openPasteDlg(){
-  const m = document.createElement("div");
-  m.className = "mask";
+  const m = maskDlg();
   m.innerHTML = `<div class="dlg" style="width:min(620px, calc(100vw - 32px))">
       <h3>貼上文字匯入</h3>
       <textarea id="pi-txt" rows="12" placeholder="在這裡貼上 .mct 或 JSON 的全文…"
@@ -5343,7 +5382,7 @@ function openPasteDlg(){
   setTimeout(() => { const f = m.querySelector("#pi-txt"); if (f) f.focus(); }, 0);
   m.querySelector("#pi-ok").onclick = () => {
     const txt = m.querySelector("#pi-txt").value;
-    if (!txt.trim()){ alert("還沒貼上任何東西。"); return; }
+    if (!txt.trim()){ say("還沒貼上任何東西。"); return; }
     close();
     loadText(txt, "貼上的文字");
   };
@@ -5355,8 +5394,7 @@ function openOffsetDlg(gsOrG){
   if (!gs.length) return;
   const g = gs[0];
   const many = gs.length > 1;
-  const m = document.createElement("div");
-  m.className = "mask";
+  const m = maskDlg();
   const F = (lab, id, v) => `<label class="f"><span>${lab}</span>
     <input type="number" step="any" id="${id}" value="${v}"></label>`;
   // 上游 = 這些群組參照到、但自己不在選取裡的那些
@@ -5427,7 +5465,7 @@ function openOffsetDlg(gsOrG){
     const cnt = clamp(Math.round(gv("od-n")) || 1, 1, 50);
     const mir = m.querySelector("#od-m").value, mirAt = gv("od-ma");
     if (!mir && ![dx,dy,dz,rot].some(v => Math.abs(v) > 1e-12)){
-      alert("偏置量、旋轉角、鏡射都沒填,複本會和原本的群組完全重疊。"); return;
+      say("偏置量、旋轉角、鏡射都沒填,複本會和原本的群組完全重疊。"); return;
     }
     const dsel = m.querySelector("#od-deep");
     const deep = dsel ? dsel.value === "1" : false;      // 沒有上游時 deep 沒有意義
@@ -5491,8 +5529,7 @@ function openLinkFreeDlg(g){
                 count:Math.max(0, Math.round(num(g.count)) || 0) };
   const nameOf = id => { const o = state.groups.find(x => x.id === id); return o ? o.name : "(未選)"; };
 
-  const m = document.createElement("div");
-  m.className = "mask";
+  const m = maskDlg();
   const F = (lab, id, v, min) => `<label class="f"><span>${lab}</span>
     <input type="number" step="1"${min !== undefined ? ` min="${min}"` : ""} id="${id}" value="${v}"></label>`;
   m.innerHTML = `<div class="dlg" style="width:min(600px, calc(100vw - 32px))">
@@ -5579,7 +5616,7 @@ function openLinkFreeDlg(g){
     recompute(true);
   };
   q("lf-ok").onclick = () => {
-    if (!pat.length){ alert("樣式單元裡一條連線都沒有,請先點兩顆節點連起來。"); return; }
+    if (!pat.length){ say("樣式單元裡一條連線都沒有,請先點兩顆節點連起來。"); return; }
     snapshot("lkfree:" + Date.now());
     g.pair = "free";
     g.pattern = pat.map(p => p.slice());
@@ -5752,8 +5789,7 @@ function xfFields(k, xf, scope){
 // 視窗裡直接改 g.xf 以保留即時預覽;「取消」把開啟前的值放回去。
 function openXfDlg(g){
   const before = clone({ ...XF_DEF(), ...(g.xf || {}) });
-  const m = document.createElement("div");
-  m.className = "mask";
+  const m = maskDlg();
   m.innerHTML = `<div class="dlg" style="width:min(560px, calc(100vw - 32px))">
       <h3>平移與旋轉「${esc(g.name)}」(整個群組)</h3>
       <div class="hint">只動<b>這個群組自己的節點</b>(含手動新增的),做<b>剛體變換</b>,編號不受影響。
@@ -5800,11 +5836,11 @@ function openXfDlg(g){
   m.querySelector("#xfd-bake").onclick = () => {
     const xf0 = { ...XF_DEF(), ...(g.xf || {}) };
     if (![xf0.dx, xf0.dy, xf0.dz].some(v => Math.abs(num(v) || 0) > 1e-12)){
-      alert("平移量是 0,沒有東西可以併。"); return;
+      say("平移量是 0,沒有東西可以併。"); return;
     }
     snapshot("xfbake:" + g.id + ":" + Date.now());
     if (!bakeXfShift(g)){
-      alert("這個群組沒辦法把平移併進座標(鏡射再加旋轉時沒有等效的單一平移)。"); return;
+      say("這個群組沒辦法把平移併進座標(鏡射再加旋轉時沒有等效的單一平移)。"); return;
     }
     live();
   };
@@ -6829,7 +6865,7 @@ function openFlow(){
   const pkt = JSON.stringify({ at:Date.now(), name:`model_${stamp()}.mct`, mct:FLOW_TXT });
   try { localStorage.setItem("cg.handoff", pkt); } catch (e) {}
   const w = window.open("flow.html#handoff", "cg-flow");
-  if (!w) alert("瀏覽器擋住了新視窗:請允許彈出視窗,或直接開啟 flow.html 再拖入 .mct");
+  if (!w) say("瀏覽器擋住了新視窗:請允許彈出視窗,或直接開啟 flow.html 再拖入 .mct");
 }
 window.addEventListener("message", e => {
   if (e.data && e.data.type === "cg-flow-ready" && FLOW_TXT && e.source)
@@ -7003,13 +7039,12 @@ function openStagePick(i){
   const s = (state.stages || [])[i];
   if (!s) return;
   const avail = allGroupNames();
-  if (!avail.length){ alert("還沒有任何有元素的群組。"); return; }
+  if (!avail.length){ say("還沒有任何有元素的群組。"); return; }
   const owner = new Map();
   (state.stages || []).forEach((x, k) => (x.on || []).forEach(n => {
     if (!owner.has(n)) owner.set(n, k); }));
   const pick = new Set(s.on || []);
-  const m = document.createElement("div");
-  m.className = "mask";
+  const m = maskDlg();
   const row = n => {
     const ow = owner.get(n);
     const mine = pick.has(n), taken = ow !== undefined && ow !== i;
@@ -7510,7 +7545,7 @@ function applyXfToNodes(g, ris){
   const nds = ris.map(ri => r.nodes.find(n => n.ri === ri)).filter(Boolean);
   if (!nds.length) return;
   const f = xfMake(XFT, nds);
-  if (!f){ alert("平移量與旋轉角都是 0,沒有東西可以套用。"); return; }
+  if (!f){ say("平移量與旋轉角都是 0,沒有東西可以套用。"); return; }
   g.edits = g.edits || {};
   nds.forEach(n => {
     const q = f(n);
@@ -7608,14 +7643,17 @@ $("#pane").addEventListener("click", e => {
   if (op === "flow"){ openFlow(); return; }
   if (op === "csvfree"){ download(`free_nodes_${stamp()}.csv`, freeCsv(), "text/csv;charset=utf-8"); return; }
   if (op === "renum"){
-    if (!confirm("依目前的清單順序重新指定所有群組的號段?\n編號會改變 —— 已經匯入 midas 的模型不能再用匯入覆蓋更新。")) return;
-    snapshot("renum:" + Date.now());
-    state.groups.forEach((g, i) => { g.slot = i; });
-    recompute(true); return;
+    ask("依目前的清單順序重新指定所有群組的號段?\n編號會改變 —— 已經匯入 midas 的模型不能再用匯入覆蓋更新。", "重新編號").then(ok => {
+      if (!ok) return;
+      snapshot("renum:" + Date.now());
+      state.groups.forEach((g, i) => { g.slot = i; });
+      recompute(true);
+    });
+    return;
   }
   if (op === "tgtsafe"){
     const sb = safeBase();
-    if (!sb){ alert("目標模型裡沒有可用的編號。"); return; }
+    if (!sb){ say("目標模型裡沒有可用的編號。"); return; }
     state.numbering.nodeBase = sb; state.numbering.elemBase = sb;
     recompute(true); return;
   }
@@ -7623,7 +7661,7 @@ $("#pane").addEventListener("click", e => {
   /* ---- 施工階段表(SPEC §16.5 層二)---- */
   if (op === "stgauto"){
     const a = autoStages();
-    if (!a.length){ alert("還沒有任何有元素的群組。"); return; }
+    if (!a.length){ say("還沒有任何有元素的群組。"); return; }
     state.stages = a; VIEWSTAGE = -1; recompute(true); return;
   }
   if (op === "stgadd"){
@@ -7670,14 +7708,18 @@ $("#pane").addEventListener("click", e => {
   }
   if (op === "mdel"){
     const gs = selGroups();
-    if (!confirm(`刪除這 ${gs.length} 個群組?`)) return;
-    snapshot("mdel:" + Date.now());
-    const first = state.groups.indexOf(gs[0]);
-    state.groups = state.groups.filter(x => !SELSET.has(x.id));
-    SELSET = new Set();
-    SEL = state.groups.length ? state.groups[clamp(first - 1, 0, state.groups.length - 1)].id : null;
-    if (SEL) SELSET.add(SEL);
-    recompute(true); return;
+    ask(`刪除這 ${gs.length} 個群組?`, "刪除").then(ok => {
+      if (!ok) return;
+      snapshot("mdel:" + Date.now());
+      const first = state.groups.indexOf(gs[0]);
+      const del = new Set(gs.map(x => x.id));
+      state.groups = state.groups.filter(x => !del.has(x.id));
+      SELSET = new Set();
+      SEL = state.groups.length ? state.groups[clamp(first - 1, 0, state.groups.length - 1)].id : null;
+      if (SEL) SELSET.add(SEL);
+      recompute(true);
+    });
+    return;
   }
   if (op === "moffdup"){ openOffsetDlg(selGroups()); return; }
   if (op === "xfdlg" && g){ openXfDlg(g); return; }
@@ -7807,7 +7849,7 @@ $("#pane").addEventListener("click", e => {
   if (op === "delip" && pc) pc.ips.splice(+b.dataset.i, 1);
   if (op === "ipapply" && pc){
     const rows = parseIPTable(pc.ipText, pc.ipSkip);
-    if (!rows.length) alert("表裡沒有可用的資料列 —— 每行至少要有 X、Y、R 三個數字。");
+    if (!rows.length) say("表裡沒有可用的資料列 —— 每行至少要有 X、Y、R 三個數字。");
     else pc.ips = rows;
   }
   recompute(true);
@@ -7959,12 +8001,15 @@ function changeLenUnit(nu){
   const old = state.units.length;
   if (!LEN_FACTOR[nu] || nu === old){ syncUnitUI(); return; }
   const k = LEN_FACTOR[nu]/LEN_FACTOR[old];
-  let scale = false;
-  if ((state.groups || []).length)
-    scale = confirm(`長度單位 ${old} → ${nu}\n\n` +
-      `要把現有的長度數值一起換算(×${+k.toPrecision(10)})嗎?\n\n` +
-      `【確定】幾何大小不變,只是改用新單位表示\n` +
-      `【取消】數值原封不動,直接當成新單位讀(等於重新定義尺寸)`);
+  if (!(state.groups || []).length) return applyLenUnit(nu, k, false);
+  /* 兩個選項都會改模型，各自寫明後果；按 Esc 是「不改單位」，不會默默重新定義尺寸 */
+  msgDlg(`長度單位 ${old} → ${nu}\n\n要把現有的長度數值一起換算(×${+k.toPrecision(10)})嗎?`, [
+    { t:"數值不變(重新定義尺寸)", v:"keep" },
+    { t:"換算(幾何大小不變)", v:"scale", def:true }]).then(v => {
+    if (v === "scale" || v === "keep") applyLenUnit(nu, k, v === "scale"); else syncUnitUI();
+  });
+}
+function applyLenUnit(nu, k, scale){
   snapshot("unit:" + Date.now());
   state.units.length = nu;
   rememberUnits();
@@ -8137,9 +8182,9 @@ function loadText(txt, name){
   if (!obj){ try { obj = JSON.parse(txt); } catch (e){ obj = null; } }
   if (obj){                                            // 本工具的參數檔:整份還原
     const s = obj.state || obj;
-    if (!Array.isArray(s.groups)){ alert(`「${name}」不是本工具 v3 的參數檔(找不到 groups)`); return; }
+    if (!Array.isArray(s.groups)){ say(`「${name}」不是本工具 v3 的參數檔(找不到 groups)`); return; }
     if (obj.formatVersion && obj.formatVersion > FORMAT_VERSION)
-      alert(`檔案格式版本 ${obj.formatVersion} 比本工具(${FORMAT_VERSION})新,可能無法完整載入`);
+      say(`檔案格式版本 ${obj.formatVersion} 比本工具(${FORMAT_VERSION})新,可能無法完整載入`);
     /* v3.46(檢查報告 WF-03):帶參數的 .mct 若資料列被別的程式改過(例如 cable_pretension.py
        填了 EXVAL、把主纜移到索多邊形),依參數還原會把這些改動全部丟掉 —— 先講清楚、讓使用者選。 */
     const d = M.nodes.length ? mctDrift(s, M) : null;
@@ -8151,11 +8196,11 @@ function loadText(txt, name){
   if (M.nodes.length || M.elems.length){ openImportDlg(M, name, nMat, nSec); return; }
   if (nMat || nSec){                                   // 只有材料 / 斷面,沒有幾何
     recompute(true);
-    alert(`已從「${name}」讀入 ${nMat} 個材料、${nSec} 個斷面名稱。\n` +
+    say(`已從「${name}」讀入 ${nMat} 個材料、${nSec} 個斷面名稱。\n` +
           `材料 / 斷面欄位現在會顯示名稱。`);
     return;
   }
-  alert(`「${name}」中找不到參數`);
+  say(`「${name}」中找不到參數`);
 }
 
 /* 依參數重建一次,和檔案裡的 *NODE / *ELEMENT 逐列比對 */
@@ -8178,8 +8223,7 @@ function mctDrift(s, M){
   return { nodes, maxD, elems, exv };
 }
 function openDriftDlg(d, name, s, M, nMat, nSec){
-  const m = document.createElement("div");
-  m.className = "mask";
+  const m = maskDlg();
   m.innerHTML = `<div class="dlg" style="width:min(560px, calc(100vw - 32px))">
       <h3>「${esc(name)}」的資料列被改過</h3>
       <div class="sub">這個檔帶有本工具的參數,但檔案裡有 <b>${d.nodes}</b> 個節點座標(最大差
@@ -8244,7 +8288,7 @@ function importGeom(M, name){
     return g;
   });
   state.groups = state.groups.concat(made);
-  if (skipped) setTimeout(() => alert(
+  if (skipped) setTimeout(() => say(
     `匯入時略過 ${skipped} 個非兩節點的元素(Planar / Solid)——\n` +
     `本工具只處理梁 / 桁架 / 只受拉這一類的兩節點元素。`), 0);
   return made.length;
@@ -8253,8 +8297,7 @@ function importGeom(M, name){
 function openImportDlg(M, name, nMat, nSec){
   const lib = (nMat || nSec) ? `<div class="hint" style="margin-top:8px">
       順便讀到 <b>${nMat}</b> 個材料、<b>${nSec}</b> 個斷面名稱,已經收進名稱庫。</div>` : "";
-  const m = document.createElement("div");
-  m.className = "mask";
+  const m = maskDlg();
   m.innerHTML = `<div class="dlg" style="width:min(560px, calc(100vw - 32px))">
       <h3>讀到一個 midas 模型</h3>
       <div class="sub">「${esc(name)}」裡有 <b>${M.nodes.length}</b> 個節點、
@@ -8335,9 +8378,8 @@ $("#btn-demo").onclick = () => {
     const item = DEMOS.find(o => o[0] === b2.dataset.demo);
     closeDemoMenu();
     if (!item) return;
-    if (state.groups && state.groups.length &&
-        !confirm(`載入「${item[1]}」會蓋掉畫布上現有的內容,確定嗎?`)) return;
-    loadState(item[3]());
+    if (!(state.groups && state.groups.length)) return loadState(item[3]());
+    ask(`載入「${item[1]}」會蓋掉畫布上現有的內容,確定嗎?`, "載入").then(ok => { if (ok) loadState(item[3]()); });
   });
   // 用 `d.contains` / `btn.contains` 判斷,不用 closest —— 選單被移除之後就一定不含任何節點
   DEMO_AWAY = e3 => { if (!d.contains(e3.target) && !btn.contains(e3.target)) closeDemoMenu(); };
@@ -8346,7 +8388,7 @@ $("#btn-demo").onclick = () => {
 window.addEventListener("keydown", e => { if (e.key === "Escape") closeDemoMenu(); });
 $("#btn-clear").onclick = () => {
   if (!(state.groups && state.groups.length)) return;
-  if (confirm("清空畫布上的所有內容?")) loadState(newState());
+  ask("清空畫布上的所有內容?", "清空").then(ok => { if (ok) loadState(newState()); });
 };
 $("#vhelp").onclick = () => {
   const t = $("#vhelptext"), on = t.hidden;
@@ -9184,7 +9226,7 @@ cv.addEventListener("click", e => {
     if (PICK.mode === "group"){                        // 點一根元素 = 選到畫出它的那個群組
       const pe = pickElemAt(e.offsetX, e.offsetY, 12);
       if (!pe) return;                                 // 沒點到就當作沒發生,維持點選模式
-      if (pe.r.g.id === g0.id){ alert("不能選到這個群組自己 —— 請點另一個群組的元素。"); return; }
+      if (pe.r.g.id === g0.id){ say("不能選到這個群組自己 —— 請點另一個群組的元素。"); return; }
       snapshot("gpick:" + Date.now());
       setPath(g0, PICK.key, pe.r.g.id);
       PICK = null; SEL = g0.id;
@@ -9196,8 +9238,8 @@ cv.addEventListener("click", e => {
 
     if (PICK.mode === "ref"){                          // 只要點一個節點就結束
       const q = locateNode(hit.n.num);
-      if (!q){ alert("找不到這個節點屬於哪一個群組,請再點一次。"); return; }
-      if (q.gid === g0.id){ alert("要指到「別的」群組的節點;同一個群組裡的段請用「段 N」那幾個選項。"); return; }
+      if (!q){ say("找不到這個節點屬於哪一個群組,請再點一次。"); return; }
+      if (q.gid === g0.id){ say("要指到「別的」群組的節點;同一個群組裡的段請用「段 N」那幾個選項。"); return; }
       snapshot("refpick:" + Date.now());
       setPath(g0, PICK.key, "@" + q.gid + ":" + (q.idx + 1));
       PICK = null; SEL = g0.id;
@@ -9207,9 +9249,9 @@ cv.addEventListener("click", e => {
     if (hit.n.num === PICK.i) return;                  // 同一點按兩下:當作還沒選第二點
     if (PICK.mode === "link2"){
       const p = locateNode(PICK.i), q = locateNode(hit.n.num);
-      if (!p || !q){ alert("找不到這個節點屬於哪一組,請再點一次。"); PICK = null; recompute(true); return; }
-      if (p.gid === q.gid){ alert("兩點要落在不同的群組上 —— 對接是把兩個群組的節點連起來。"); return; }
-      if (p.gid === g0.id || q.gid === g0.id){ alert("不能接到這個對接組自己產生的節點。"); return; }
+      if (!p || !q){ say("找不到這個節點屬於哪一組,請再點一次。"); PICK = null; recompute(true); return; }
+      if (p.gid === q.gid){ say("兩點要落在不同的群組上 —— 對接是把兩個群組的節點連起來。"); return; }
+      if (p.gid === g0.id || q.gid === g0.id){ say("不能接到這個對接組自己產生的節點。"); return; }
       snapshot("lkpick:" + Date.now());
       g0.pair = "free";
       g0.a = p.gid; g0.aFrom = p.idx + 1;
@@ -9820,11 +9862,11 @@ function runTests(){
     const save = { st:clone(state), md:MODEL, sel:SEL, ss:new Set(SELSET) };
     const okOpen = () => { closeDemoMenu(); $("#btn-demo").click(); const on = !!$("#demo-menu"); closeDemoMenu(); return on; };
     yes("N4","範例選單:第一次打得開", okOpen(), "開", "開");
-    const oc = window.confirm; window.confirm = () => true;
+    const oa = window.__askAuto; window.__askAuto = true;   // 確認視窗直接回答「確定」
     $("#btn-demo").click();
     const item = $("#demo-menu [data-demo]");
     if (item) item.click();                       // 真的載入一個範例
-    window.confirm = oc;
+    window.__askAuto = oa;
     yes("N4","範例選單:選過一個之後選單要關掉", !$("#demo-menu"), "關", "關");
     yes("N4","範例選單:載入過之後再按還是打得開(不用先清空畫布)", okOpen(), "開", "開");
     yes("N4","範例選單:再按一次是收起來(不是開第二個)",
