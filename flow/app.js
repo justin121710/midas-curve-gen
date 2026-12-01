@@ -334,7 +334,7 @@ function stResult() {
       ['吊索力', `${fx(Math.min(...hang.map(x => x.T)), 1)}～${fx(Math.max(...hang.map(x => x.T)), 1)}`, u, `${r.nHang} 根／索面`],
       ['繫索向下分力', fx(r.ptie, 1), u, '每一索面合計'],
       ['主纜節點移動', fx(r.dzmax, 1), 'mm', R.cfg.fix_main_z ? '已移到索多邊形' : '未修正']
-    ]) + elevSvg(r) + ref('《吊橋設計流程圖解》第 7 章；《實務》第 44、50 章、附錄 B。');
+    ]) + elevSvg(r) + ref('《吊橋工程全生命週期圖解》第 7 章；《實務》第 44、50 章、附錄 B。');
 }
 function elevSvg(r) {
   const m = R.mct, ns = r.ns, P0 = r.P0, ax = r.ax;
@@ -363,7 +363,7 @@ function stWind() {
       ['方向夾角最大', t.length ? fx(Math.max(...t.map(x => x.mis)), 2) : '—', '°', '≤ 2° 才可靠'],
       ['力密度法迭代', wi.length && wi[0].ffIt ? wi[0].ffIt : '未修正', wi.length && wi[0].ffIt ? '次' : '', R.cfg.fix_wind ? 'fix_wind' : '可在載重與 EA 開啟'],
       ['向下分力（每索面）', fx(planeRes()[0].ptie, 1), R.unit[0], 'TIE_EQ 合計']
-    ]) + `<div class="note k">找形時繫索還不存在，以等值節點力 <code>TIE_EQ</code> 代替；加入耐風系統時移除，否則算兩次（建模頁「恆載」有 MCT）。</div>` + ref('《吊橋設計流程圖解》第 11 章；《實務》第 49、50 章。');
+    ]) + `<div class="note k">找形時繫索還不存在，以等值節點力 <code>TIE_EQ</code> 代替；加入耐風系統時移除，否則算兩次（建模頁「恆載」有 MCT）。</div>` + ref('《吊橋工程全生命週期圖解》第 11 章；《實務》第 49、50 章。');
 }
 const ROLE_NAME = { main: '主纜', backstay: '控索', hanger: '吊索', wind: '耐風索', tie: '繫索' };
 function stValues() {
@@ -572,7 +572,7 @@ function mG1() {
   return head('建模 9', '關卡 G1：恆載驗證', '填入 Midas 的結果。張力和手算一樣不代表正確，位移接近零才代表 L_u 對了。') +
     path('Results > Results > Deformations > Deformed Shape') + path('Results > Results > Forces > Truss Forces') + path('Results > Results > Reactions > Reaction Forces/Moments') +
     `<div class="card">${d.map(([id, lab, u, exp]) => `<div class="gin"><label for="g1_${id}">${lab}（${esc(u)}）</label><input type="number" step="any" inputmode="decimal" id="g1_${id}" data-g1="${id}" value="${esc(S.g1[id] ?? '')}"><span id="r1_${id}">${pill('idle', '—')}</span><span class="exp">${esc(exp)}</span></div>`).join('')}</div><div id="g1diag"></div>` +
-    ref('《吊橋設計流程圖解》第 9 章；《實務》表 45.3、50.x（範例：H ≈ 29616、跨中吊索 ≈ 930、繫索 250）。');
+    ref('《吊橋工程全生命週期圖解》第 9 章；《實務》表 45.3、50.x（範例：H ≈ 29616、跨中吊索 ≈ 930、繫索 250）。');
 }
 function evalG1() {
   if (!document.getElementById('g1diag')) return;
@@ -678,7 +678,7 @@ function aWind() {
     `<div class="tw"><table><thead><tr><th class="t">群組</th><th>投影寬 (m)</th><th>線載重 (kgf/m)</th><th class="t">施加方式</th><th>合力 (tf)</th></tr></thead><tbody>${wy.sum.map(s => `<tr><td class="t">${esc(s.g)}</td><td>${fmt(s.windW)}</td><td>${fx(s.w, 2)}</td><td class="t">${s.nb ? `梁載重 ${s.nb} 根` : ''}${s.nb && s.nn ? '、' : ''}${s.nn ? `節點力 ${s.nn} 根` : ''}</td><td>${tf(s.F, 3)}</td></tr>`).join('')}</tbody></table></div>` +
     path('Load > Static Load > Static Load Cases') + code('mctW', 'MCT：DL+W+Y、DL+W−Y', mct) +
     `<p class="muted">梁元素以 Element Beam Loads（GY）施加；纜索與桁架不能加梁載重，改把每根元素的風力平分到兩端節點。斜向構件只計 X-Z 面的投影長。讀背風側繫索最小張力：本書驗收條件為不鬆弛，鬆弛時提高 tie_T 或加大平面垂度。</p>` +
-    ref('《吊橋設計流程圖解》第 4、11 章；《實務》表 49.4。');
+    ref('《吊橋工程全生命週期圖解》第 4、11 章；《實務》表 49.4。');
 }
 // ============================================================== 版面：左＝全部步驟（階段 0～6）、中＝模型圖、右＝這一步的內容（底部固定上一步／下一步）
 const STAGE_NO = { proj: '0', pret: '4', midas: '5', ana: '6' };

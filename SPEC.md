@@ -3428,7 +3428,7 @@ Pretension 或 Lu;而且「懸垂」段是理想拋物線 / 懸鏈線,不是實�
 
 ## 16.30 吊橋助手(flow.html)與可安裝 App(v3.51)
 
-- **flow.html**:同站的獨立頁,依《吊橋設計流程圖解》階段 4～6(初張力、Midas 建模與 G1、追加載重與 G2)逐步列出
+- **flow.html**:同站的獨立頁,依《吊橋工程全生命週期圖解》階段 4～6(初張力、Midas 建模與 G1、追加載重與 G2)逐步列出
   Midas Civil 2022 的路徑、數值與可貼上的 MCT。版面:左側全部步驟、中間模型立面與平面(紅點標出這一步相關的節點)、右側內容,
   上一步／下一步固定在右欄底部。字型宙黑體(`flow/fonts/`,子集,`flow/build_fonts.py` 產生),程式碼等寬字。
 - **計算**:`flow/engine.js` 是 `tools/cable_pretension.py` 的移植(力密度法、索多邊形、`fmt_lu`、CPython `math.hypot` 演算法),
